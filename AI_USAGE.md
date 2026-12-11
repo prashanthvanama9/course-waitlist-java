@@ -32,4 +32,25 @@ to port it to Java 17 and JUnit 5, keeping the behaviour and the changes I had m
 
 ## Candidate review notes
 
-<!-- Fill in before submitting: what you reviewed in the Java code, anything you changed, and why. -->
+**How I used the AI:** I reviewed and tested the Python version first and asked for fixes there. I then had the AI port that reviewed design to Java and checked that the Java code keeps the same behaviour.
+
+**What I verified myself**
+- Ran `mvn test` locally – 21 tests pass.
+- Ran the CLI with `demo.txt` and compared it with the Python output: same waitlist positions, FIFO promotion, duplicate handling, prerequisite failure and capacity change.
+- Read `CourseOffering.java`: every public method goes through `locked()`, which releases the `ReentrantLock` in `finally`; promotion and capacity change run inside the same lock; invariants run once at the end of each operation.
+
+**Changes carried over from my Python review**
+1. **Duplicate learner** is reported and never overwrites the record (`LearnerDirectory.add` uses `putIfAbsent`).
+2. **Course codes** stay case-sensitive (`cs101` does not meet `CS101`) and are stored once.
+3. **Capacity increase** auto-enrolls waitlisted learners in FIFO order with the same skip policy, and cannot go below current enrolments.
+4. **Invariant timing:** checked per operation, not per learner, after the check fired mid-promotion in the Python version.
+
+**Java-specific points I checked**
+- `LinkedHashSet` for enrolled keeps enrollment order and makes duplicate enrolments impossible by construction.
+- `Result` is an immutable record that copies its lists, so callers cannot change internal state.
+- The concurrency tests use a `CountDownLatch` start gate so all threads really race; removing the lock makes them fail.
+
+**Decisions I agree with / would revisit**
+- Agree: skip-and-remove ineligible learners, so one stale entry can't block the queue.
+- Agree: an explicit `ReentrantLock` over `synchronized`, as it is clearer and maps directly to a DB row lock later.
+- Would revisit in production: persistence with `SELECT … FOR UPDATE` or optimistic locking, unique constraints on `(offering_id, learner_id)`, notifying skipped learners, and an audit log.
